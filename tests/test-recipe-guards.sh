@@ -119,10 +119,13 @@ EOF
     printf '#!/bin/bash\necho "nasm $*" >> "%s"\nexit 0\n' "$log" > "$bin/nasm"
 
     # clang: the recipe asks it whether the ALSA headers can be included. It
-    # answers yes unless told the sysroot has none.
+    # answers yes unless told the sysroot has none. It reads the program it is
+    # given, as clang does: one that ends first breaks the pipe the recipe
+    # writes it to, and the recipe takes that for a refusal.
     cat > "$bin/clang" <<EOF
 #!/bin/bash
 echo "clang \$*" >> "$log"
+cat > /dev/null
 if [ "\${STUB_CLANG_NO_ALSA:-0}" = "1" ]; then
     echo "fatal error: 'alsa/asoundlib.h' file not found" >&2
     exit 1

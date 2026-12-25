@@ -70,10 +70,11 @@ if [ "${#DISTS[@]}" != 1 ] || [ ! -f "${DISTS[0]}/build.txt" ]; then
 fi
 DIST="${DISTS[0]}"
 
+# awk reads all that clang says; head would end first, and break clang's pipe.
 if [ "$LIBRARY" = pdfium ]; then
-    COMPILER="$("$WORK/pdfium/pdfium/third_party/llvm-build/Release+Asserts/bin/clang" --version | head -n 1)"
+    COMPILER="$("$WORK/pdfium/pdfium/third_party/llvm-build/Release+Asserts/bin/clang" --version | awk 'NR == 1')"
 else
-    COMPILER="$(clang --version | head -n 1)"
+    COMPILER="$(clang --version | awk 'NR == 1')"
 fi
 FACTS=("tag=$TAG" "commit=$COMMIT" "compiler=$COMPILER" "machine=$MACHINE" "system=$(uname -sr)")
 if [ "$SYSTEM" = Darwin ]; then
