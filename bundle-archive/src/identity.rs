@@ -54,6 +54,31 @@ impl Identity {
         text
     }
 
+    /// The identity `text` begins with, as [`Identity::text`] wrote it.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut lines = text.lines();
+        let mut next = |key: &str| {
+            lines
+                .next()
+                .and_then(|line| line.strip_prefix(key)?.strip_prefix(" ="))
+                .map(|value| value.trim().to_string())
+                .ok_or_else(|| format!("`{key}` is not where an identity has it"))
+        };
+        let format = next("format")?;
+        if format != "1" {
+            return Err(format!("the identity is of format {format}, and this reads format 1"));
+        }
+        Ok(Self {
+            library: next("library")?,
+            source: next("source")?,
+            recipe: next("recipe")?,
+            target: next("target")?,
+            macos: next("macos")?,
+            flags: next("flags")?,
+            sysroot: next("sysroot")?,
+        })
+    }
+
     /// The digest of [`Identity::text`].
     pub fn digest(&self) -> String {
         sha256_hex(self.text().as_bytes())

@@ -22,11 +22,10 @@
 //! previous build, and a tree is published by an atomic rename, so a reader
 //! never observes a half-written one.
 
-use bundle_archive::{cache_root, digest_files, glibc_of, obtain, Build, CFlags, Choice, Curl, Identity, Pins, Version};
+use bundle_archive::{cache_root, digest_files, glibc_of, obtain, Build, BuildLock, CFlags, Choice, Curl, Identity, Pins, Version};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 fn main() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -335,8 +334,8 @@ fn built(manifest_dir: &Path, identity: &Identity, flags: &CFlags) -> PathBuf {
     // more than one depends on this crate — and compiling ffmpeg twice into
     // the same place wastes many minutes for a result only one can publish.
     // The lock is released when its holder ends, however it ends, so a build
-    // waits only while another one is building (src/build_lock.rs).
-    let lock = BuildLock::acquire(&build_root.join(format!("build-{name}.lock")));
+    // waits only while another one is building (bundle-archive/src/lock.rs).
+    let lock = BuildLock::acquire("ffmpeg-bundle", &build_root.join(format!("build-{name}.lock")));
 
     // Re-check under the lock: the previous holder may have published while
     // this build waited for it.
@@ -495,8 +494,6 @@ fn run_recipe(manifest_dir: &Path, into: &Path, lock: &BuildLock) -> Result<(), 
 }
 
 include!("src/recipe_report.rs");
-
-include!("src/build_lock.rs");
 
 /// Say in the tree what it was built from: its identity, and the oldest glibc
 /// a program that links it can be built against.

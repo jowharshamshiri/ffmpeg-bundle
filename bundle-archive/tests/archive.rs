@@ -304,6 +304,39 @@ fn test21920_packing_is_repeatable() {
     assert_eq!(std::fs::read(first).unwrap(), std::fs::read(second).unwrap());
 }
 
+/// TEST21922: the release command's packer names the archive by what is in
+/// it, and writes the pin a build then takes it by. An archive compiled
+/// against its builder's own C library is not made.
+#[test]
+fn test21922_the_packer_writes_the_pin() {
+    let scratch = Scratch::new("packer");
+    released(&scratch);
+    let dist = scratch.0.join("dist");
+    let run = |text: String| {
+        scratch.write("dist/build.txt", text);
+        std::process::Command::new(env!("CARGO_BIN_EXE_bundle-archive"))
+            .args([dist.to_str().unwrap(), scratch.0.to_str().unwrap(), "https://example.invalid/v1", "tag=v1"])
+            .output()
+            .unwrap()
+    };
+    let made = run(format!("{}glibc = 2.35\n", identity().text()));
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let file = String::from_utf8(made.stdout).unwrap().trim().to_string();
+    assert_eq!(file, format!("ffmpeg-n7.1-{LINUX}-{}.tar.gz", identity().short()));
+    let pins = Pins::parse(&std::fs::read_to_string(scratch.0.join(format!("{file}.pin"))).unwrap()).unwrap();
+    let pin = pinned(&pins, &build());
+    assert_eq!(pin.glibc, Some(Version { major: 2, minor: 35 }));
+    let dir = obtain(pin, &scratch.0.join("cache"), &server(Some(scratch.0.join(&file))), SOURCE).unwrap();
+    let text = std::fs::read_to_string(dir.join("build.txt")).unwrap();
+    assert_eq!(Identity::parse(&text), Ok(identity()));
+    assert!(text.contains("built tag = v1\n"), "{text}");
+
+    let own = Identity { sysroot: String::new(), ..identity() };
+    let refused = run(format!("{}glibc = 2.39\n", own.text()));
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("sysroot"));
+}
+
 /// TEST21921: the machine's archives are where the variable says, or in the
 /// user's cache folder, and a relative path is refused by name.
 #[test]

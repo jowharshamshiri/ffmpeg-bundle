@@ -1,26 +1,31 @@
-// The lock that lets one build of ffmpeg run at a time for one identity.
-//
-// Included by build.rs. It is a file locked through the kernel (`flock` on
-// Unix, `LockFileEx` on Windows), not a directory created and removed by
-// convention, because the kernel releases a lock the moment nothing holds it
-// any more. A build that is killed releases it as it dies, so the next build
-// takes it over at once and nothing is left behind to be judged stale. The
-// directory this replaced named no owner and outlived a killed holder, and
-// every build after one waited its full 30 minutes before taking it over.
-//
-// Beside the lock is the owner's record: the holder's process id, its host,
-// and when it took the lock. It is what a waiting build names, and what tells
-// the next holder that the last one ended without finishing.
-//
-// The recipe the holder runs is part of the hold. Killing the holder alone
-// can leave its recipe running, writing into the scratch tree; a second
-// recipe started there would build into the same files. On Unix the recipe
-// and everything it starts inherit the locked file, so the lock is held until
-// the last of them is gone. On Windows the holder puts itself in a job that
-// ends every process in it when the holder ends, so the recipe dies with it.
+//! The lock that lets one build of a library run at a time for one identity.
+//!
+//! It is a file locked through the kernel (`flock` on
+//! Unix, `LockFileEx` on Windows), not a directory created and removed by
+//! convention, because the kernel releases a lock the moment nothing holds it
+//! any more. A build that is killed releases it as it dies, so the next build
+//! takes it over at once and nothing is left behind to be judged stale. The
+//! directory this replaced named no owner and outlived a killed holder, and
+//! every build after one waited its full 30 minutes before taking it over.
+//!
+//! Beside the lock is the owner's record: the holder's process id, its host,
+//! and when it took the lock. It is what a waiting build names, and what tells
+//! the next holder that the last one ended without finishing.
+//!
+//! The recipe the holder runs is part of the hold. Killing the holder alone
+//! can leave its recipe running, writing into the scratch tree; a second
+//! recipe started there would build into the same files. On Unix the recipe
+//! and everything it starts inherit the locked file, so the lock is held until
+//! the last of them is gone. On Windows the holder puts itself in a job that
+//! ends every process in it when the holder ends, so the recipe dies with it.
 
-/// Held while this process builds ffmpeg for one identity.
-struct BuildLock {
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+/// Held while this process builds a library for one identity.
+pub struct BuildLock {
+    /// The crate whose build this is, as its messages begin.
+    who: &'static str,
     /// The locked file. Closing it releases the lock.
     file: std::fs::File,
     /// Where the owner's record is.
@@ -33,10 +38,10 @@ impl BuildLock {
     /// The wait has no deadline: a build that holds it is building, and one
     /// that is gone no longer holds it. Taking it over from a live builder
     /// would run a second recipe beside the first.
-    fn acquire(path: &Path) -> BuildLock {
+    pub fn acquire(who: &'static str, path: &Path) -> BuildLock {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).unwrap_or_else(|e| {
-                panic!("ffmpeg-bundle: cannot create the build root {parent:?}: {e}")
+                panic!("{who}: cannot create the build root {parent:?}: {e}")
             });
         }
         let owner = path.with_extension("owner");
@@ -46,44 +51,44 @@ impl BuildLock {
             .create(true)
             .truncate(false)
             .open(path)
-            .unwrap_or_else(|e| panic!("ffmpeg-bundle: cannot open the build lock {path:?}: {e}"));
+            .unwrap_or_else(|e| panic!("{who}: cannot open the build lock {path:?}: {e}"));
         match file.try_lock() {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => {
-                let holder = describe_owner(&owner);
+                let holder = describe_owner(who, &owner);
                 let began = Instant::now();
                 file.lock().unwrap_or_else(|e| {
-                    panic!("ffmpeg-bundle: cannot wait for the build lock {path:?}: {e}")
+                    panic!("{who}: cannot wait for the build lock {path:?}: {e}")
                 });
                 println!(
-                    "cargo:warning=ffmpeg-bundle: waited {}s for the build lock at {path:?}, \
+                    "cargo:warning={who}: waited {}s for the build lock at {path:?}, \
                      held by {holder}",
                     began.elapsed().as_secs()
                 );
             }
             Err(std::fs::TryLockError::Error(e)) => {
-                panic!("ffmpeg-bundle: cannot take the build lock {path:?}: {e}")
+                panic!("{who}: cannot take the build lock {path:?}: {e}")
             }
         }
 
         // A record left behind is a holder that ended without releasing the
         // lock: killed, or its machine stopped. A holder that finishes, or
         // fails, removes its record before it lets go.
-        if let Some(left) = read_owner(&owner) {
+        if let Some(left) = read_owner(who, &owner) {
             println!(
-                "cargo:warning=ffmpeg-bundle: the build lock at {path:?} was held by {left}, \
+                "cargo:warning={who}: the build lock at {path:?} was held by {left}, \
                  which ended without finishing; this build takes it over"
             );
         }
-        write_owner(&owner);
-        BuildLock { file, owner }
+        write_owner(who, &owner);
+        BuildLock { who, file, owner }
     }
 
     /// Make the processes this one starts, until the returned hold is
     /// dropped, hold the lock with it: the recipe, and everything the recipe
     /// starts in turn.
     #[cfg(unix)]
-    fn extend_to_children(&self) -> ChildHold {
+    pub fn extend_to_children(&self) -> ChildHold {
         use std::os::fd::AsRawFd;
         // A second descriptor of the same open file, and so of the same
         // lock: `flock` belongs to the open file, and holds until every
@@ -93,14 +98,15 @@ impl BuildLock {
         let shared = self
             .file
             .try_clone()
-            .unwrap_or_else(|e| panic!("ffmpeg-bundle: cannot share the build lock: {e}"));
+            .unwrap_or_else(|e| panic!("{}: cannot share the build lock: {e}", self.who));
         let fd = shared.as_raw_fd();
         // SAFETY: `fd` is a descriptor this process owns for as long as
         // `shared` lives, and F_GETFD/F_SETFD only read and set its flags.
         let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
         if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) } < 0 {
             panic!(
-                "ffmpeg-bundle: cannot let the recipe inherit the build lock: {}",
+                "{}: cannot let the recipe inherit the build lock: {}",
+                self.who,
                 std::io::Error::last_os_error()
             );
         }
@@ -110,19 +116,20 @@ impl BuildLock {
     /// Make the processes this one starts end when it ends, which is when
     /// the lock is released.
     #[cfg(windows)]
-    fn extend_to_children(&self) -> ChildHold {
-        end_children_with_this_process();
+    pub fn extend_to_children(&self) -> ChildHold {
+        end_children_with_this_process(self.who);
         ChildHold {}
     }
 
     /// Let go: the record first, so that nothing reads it as a holder that
     /// died, then the lock itself.
-    fn release(self) {
+    pub fn release(self) {
         match std::fs::remove_file(&self.owner) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => panic!(
-                "ffmpeg-bundle: cannot remove the build lock's owner record {:?}: {e}",
+                "{}: cannot remove the build lock's owner record {:?}: {e}",
+                self.who,
                 self.owner
             ),
         }
@@ -131,7 +138,7 @@ impl BuildLock {
 }
 
 /// What keeps the processes started under it holding the build lock.
-struct ChildHold {
+pub struct ChildHold {
     /// The inheritable descriptor of the locked file.
     #[cfg(unix)]
     _shared: std::fs::File,
@@ -141,7 +148,7 @@ struct ChildHold {
 ///
 /// Written to a temporary name and renamed into place, so a reader never sees
 /// half of one.
-fn write_owner(owner: &Path) {
+fn write_owner(who: &str, owner: &Path) {
     let started = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("the clock is after 1970")
@@ -149,19 +156,19 @@ fn write_owner(owner: &Path) {
     let record = format!(
         "pid={}\nhost={}\nstarted={started}\n",
         std::process::id(),
-        host_name()
+        host_name(who)
     );
     let partial = owner.with_extension(format!("owner.{}", std::process::id()));
     std::fs::write(&partial, record).unwrap_or_else(|e| {
-        panic!("ffmpeg-bundle: cannot write the build lock's owner record {partial:?}: {e}")
+        panic!("{who}: cannot write the build lock's owner record {partial:?}: {e}")
     });
     std::fs::rename(&partial, owner).unwrap_or_else(|e| {
-        panic!("ffmpeg-bundle: cannot publish the build lock's owner record at {owner:?}: {e}")
+        panic!("{who}: cannot publish the build lock's owner record at {owner:?}: {e}")
     });
 }
 
 /// The record at `owner`, on one line, or `None` when there is none.
-fn read_owner(owner: &Path) -> Option<String> {
+fn read_owner(who: &str, owner: &Path) -> Option<String> {
     match std::fs::read_to_string(owner) {
         Ok(text) => {
             let fields: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -172,26 +179,26 @@ fn read_owner(owner: &Path) -> Option<String> {
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => panic!("ffmpeg-bundle: cannot read the build lock's owner record {owner:?}: {e}"),
+        Err(e) => panic!("{who}: cannot read the build lock's owner record {owner:?}: {e}"),
     }
 }
 
 /// The holder, as a waiting build names it.
-fn describe_owner(owner: &Path) -> String {
+fn describe_owner(who: &str, owner: &Path) -> String {
     // The holder writes its record just after it takes the lock, so a build
     // that arrives in between finds none yet.
-    read_owner(owner).unwrap_or_else(|| "a build that has not yet recorded itself".to_string())
+    read_owner(who, owner).unwrap_or_else(|| "a build that has not yet recorded itself".to_string())
 }
 
 /// This machine's name, for the owner's record.
 #[cfg(unix)]
-fn host_name() -> String {
+fn host_name(who: &str) -> String {
     let mut buffer = [0u8; 256];
     // SAFETY: the buffer is writable for its whole length, which is what is
     // passed.
     if unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) } != 0 {
         panic!(
-            "ffmpeg-bundle: cannot read this machine's name for the build lock: {}",
+            "{who}: cannot read this machine's name for the build lock: {}",
             std::io::Error::last_os_error()
         );
     }
@@ -201,7 +208,7 @@ fn host_name() -> String {
 
 /// This machine's name, for the owner's record.
 #[cfg(windows)]
-fn host_name() -> String {
+fn host_name(who: &str) -> String {
     use windows_sys::Win32::System::SystemInformation::{
         ComputerNameDnsHostname, GetComputerNameExW,
     };
@@ -213,7 +220,7 @@ fn host_name() -> String {
         == 0
     {
         panic!(
-            "ffmpeg-bundle: cannot read this machine's name for the build lock: {}",
+            "{who}: cannot read this machine's name for the build lock: {}",
             std::io::Error::last_os_error()
         );
     }
@@ -230,7 +237,7 @@ fn host_name() -> String {
 /// system closes it when the process ends, however it ends, and that is what
 /// ends the job. Closing it any earlier would end this process with the rest.
 #[cfg(windows)]
-fn end_children_with_this_process() {
+fn end_children_with_this_process(who: &str) {
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -244,7 +251,7 @@ fn end_children_with_this_process() {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if job.is_null() {
             panic!(
-                "ffmpeg-bundle: cannot create the job the recipe runs in: {}",
+                "{who}: cannot create the job the recipe runs in: {}",
                 std::io::Error::last_os_error()
             );
         }
@@ -258,13 +265,13 @@ fn end_children_with_this_process() {
         ) == 0
         {
             panic!(
-                "ffmpeg-bundle: cannot make the recipe's job end with this build: {}",
+                "{who}: cannot make the recipe's job end with this build: {}",
                 std::io::Error::last_os_error()
             );
         }
         if AssignProcessToJobObject(job, GetCurrentProcess()) == 0 {
             panic!(
-                "ffmpeg-bundle: cannot put this build in the recipe's job: {}",
+                "{who}: cannot put this build in the recipe's job: {}",
                 std::io::Error::last_os_error()
             );
         }

@@ -22,8 +22,10 @@ name = "bundle-archive"
 version = "1.0.0"
 dependencies = [
  "flate2",
+ "libc",
  "sha2",
  "tar",
+ "windows-sys",
 ]
 
 [[package]]
@@ -82,12 +84,10 @@ dependencies = [
 
 [[package]]
 name = "ffmpeg-bundle"
-version = "1.54.22"
+version = "1.55.44"
 dependencies = [
  "bundle-archive",
  "cc",
- "libc",
- "windows-sys",
 ]
 
 [[package]]

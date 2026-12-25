@@ -6,9 +6,9 @@ the FFmpeg authors. This repository builds and packages it; it does not
 author it. Every codec, container, filter and optimisation reachable
 through this crate came from upstream. Please direct credit, bug reports
 about media handling, and any support you can offer to the FFmpeg project
-(https://ffmpeg.org/). FFmpeg's own licence documentation, at
-`sources/ffmpeg-n7.1/LICENSE.md`, is authoritative for the licences of
-every component it contains.
+(https://ffmpeg.org/). FFmpeg's own licence documentation, `LICENSE.md` in
+its source and in the `licences/` of each released archive, is authoritative
+for the licences of every component it contains.
 
 This component (ffmpeg-bundle) packages the FFmpeg static archives
 (libavformat, libavcodec, libavutil, libswscale, libswresample) and
@@ -22,8 +22,8 @@ The full text of the LGPL-2.1 license is available at:
 
   https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt
 
-and is reproduced verbatim in
-`sources/ffmpeg-n7.1/COPYING.LGPLv2.1` inside this directory.
+and is reproduced verbatim as `COPYING.LGPLv2.1` in the `licences/` of each
+released archive.
 
 What this means for downstream consumers:
 
@@ -32,14 +32,13 @@ What this means for downstream consumers:
   - If you statically link this crate into another binary, the
     LGPL-2.1's source-availability obligation applies — you must
     provide a way for recipients of the binary to obtain the
-    corresponding FFmpeg source. The FFmpeg source we build against
-    is already vendored at `sources/ffmpeg-n7.1/` and the build
-    recipe at `scripts/build-ffmpeg.sh` produces the linked
-    archives bit-for-bit; satisfying §6 of the LGPL is therefore
-    automatic for anyone who has access to this repository.
+    corresponding FFmpeg source. Each release of this repository has
+    the exact source its archives were built from attached, and the
+    build recipe is in `scripts/` at the release's tag: pass both on,
+    or say where they are, on the terms §6 of the LGPL sets.
   - The LGPL also requires that a recipient be able to relink your
     binary against a MODIFIED FFmpeg. Distributing the static
-    archives from `dist/lib` alongside your own object files, or
+    archives from `lib/` alongside your own object files, or
     your build recipe, satisfies this; the archives are kept as
     separate `.a` files rather than folded into an opaque binary
     for exactly that reason.
