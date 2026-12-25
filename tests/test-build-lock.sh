@@ -129,8 +129,9 @@ make_copy() {
     local copy="$1"
     mkdir -p "$copy"
     cp "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" "$ROOT/build.rs" \
-        "$ROOT/ffmpeg-version.txt" "$ROOT/ffmpeg-source.sha256" "$copy/"
+        "$ROOT/ffmpeg-version.txt" "$ROOT/ffmpeg-source.sha256" "$ROOT/archives.txt" "$copy/"
     cp -R "$ROOT/src" "$copy/src"
+    cp -R "$ROOT/bundle-archive" "$copy/bundle-archive"
     write_stubs "$copy/scripts"
 }
 
@@ -139,7 +140,7 @@ make_copy() {
 start_build() {
     local work="$1" name="$2" mode="$3"
     LOCK_TEST_DIR="$(native "$work/signals")" LOCK_TEST_NAME="$name" LOCK_TEST_MODE="$mode" \
-        FFMPEG_BUNDLE_BUILD_DIR="$(native "$work/root")" \
+        FFMPEG_BUNDLE_BUILD_DIR="$(native "$work/root")" FFMPEG_BUNDLE_FROM_SOURCE=1 \
         ${LAUNCH[@]+"${LAUNCH[@]}"} cargo build --manifest-path "$(native "$work/$name/Cargo.toml")" \
         > "$work/$name.log" 2>&1 &
     BUILD_PID=$!

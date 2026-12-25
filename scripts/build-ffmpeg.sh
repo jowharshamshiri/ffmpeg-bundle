@@ -45,6 +45,7 @@
 #   dist/include/libav*/...  libswscale/...  libswresample/...
 #   dist/link_flags.txt
 #   dist/ffmpeg-version.txt
+#   dist/licences/LICENSE.md  COPYING.LGPLv2.1
 #
 # Re-run on demand. Idempotent — wipes dist/ at the start.
 
@@ -399,12 +400,17 @@ rm -rf "$DIST_DIR/share" "$DIST_DIR/lib/pkgconfig"
 # Emit link_flags.txt and version stamp
 # ---------------------------------------------------------------------------
 
-LINK_FLAGS="-L$DIST_DIR/lib"
-LINK_FLAGS+=" -lavformat -lavcodec -lswscale -lswresample -lavutil"
+# Relative to the tree: it is moved after this, and released to other machines.
+LINK_FLAGS="-Llib"
+LINK_FLAGS+=" -lavdevice -lavformat -lavcodec -lswscale -lswresample -lavutil"
 # C runtime
 LINK_FLAGS+=" -lm -lpthread"
 # zlib is pulled in by avformat/avcodec for various container parsers.
 LINK_FLAGS+=" -lz"
+if [[ "$(uname)" == "Linux" ]]; then
+    # avdevice's alsa indev (microphone capture).
+    LINK_FLAGS+=" -lasound"
+fi
 if [[ "$(uname)" == "Darwin" ]]; then
     # Apple frameworks ffmpeg's mac codepaths reference at link time.
     # CoreFoundation/CoreVideo/CoreMedia/VideoToolbox are required when
@@ -417,6 +423,11 @@ if [[ "$(uname)" == "Darwin" ]]; then
     LINK_FLAGS+=" -framework AudioToolbox"
     LINK_FLAGS+=" -framework Security"
     LINK_FLAGS+=" -framework CoreServices"
+    # avdevice's avfoundation indev (microphone and camera capture).
+    LINK_FLAGS+=" -framework AVFoundation"
+    LINK_FLAGS+=" -framework CoreAudio"
+    LINK_FLAGS+=" -framework CoreGraphics"
+    LINK_FLAGS+=" -framework Foundation"
 fi
 
 # Post-build verification: the capture backends this dist EXISTS to
@@ -443,6 +454,11 @@ fi
 
 echo "$LINK_FLAGS" > "$DIST_DIR/link_flags.txt"
 cp "$ROOT/ffmpeg-version.txt" "$DIST_DIR/ffmpeg-version.txt"
+
+# The licence goes wherever the libraries go: FFmpeg's own statement of what
+# covers each part, and the text of the LGPL this build is under.
+mkdir -p "$DIST_DIR/licences"
+cp "$SOURCE_DIR/LICENSE.md" "$SOURCE_DIR/COPYING.LGPLv2.1" "$DIST_DIR/licences/"
 
 echo "==> Done. dist/ contents:"
 ( cd "$DIST_DIR" && find lib include -maxdepth 2 -type f | sort )

@@ -1,0 +1,8 @@
+# The released FFmpeg archives this version links, one for each platform.
+#
+# build.rs downloads the one for its target and refuses it unless its SHA-256
+# is the one here. It is taken only by a build of the same version, source and
+# recipe, so a recipe that changes builds from source until its own archives
+# are released and pinned. The release command prints these entries.
+#
+# None is released yet.

@@ -1,6 +1,9 @@
 [build-dependencies]
 cc = "1"
 
+[build-dependencies.bundle-archive]
+path = "bundle-archive"
+
 # The build lock: libc for `fcntl`, which lets the recipe inherit the locked
 # file, and `gethostname` for the owner's record.
 [target.'cfg(unix)'.build-dependencies]
@@ -30,3 +33,6 @@ license = "LGPL-2.1-or-later"
 name = "ffmpeg-bundle"
 publish = false
 version = "{{ project.version }}"
+
+[workspace]
+members = ["bundle-archive"]

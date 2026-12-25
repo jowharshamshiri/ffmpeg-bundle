@@ -1,25 +1,28 @@
 //! ffmpeg-bundle build script.
 //!
-//! PRODUCES the static archives, then wires the consumer's link line to
-//! them. It does not expect to find them: `scripts/build-ffmpeg.sh` is a
-//! pinned recipe, and running it here is what lets this crate be resolved
-//! from a git tag and built like any other dependency — no prebuilt binary
-//! in the repository, no manual step before the first `cargo build`.
+//! Finds the static archives, then wires the consumer's link line to them.
 //!
-//! Nothing is written into the source tree. Output goes to
-//! `FFMPEG_BUNDLE_BUILD_DIR` when set, and otherwise to cargo's own
-//! `OUT_DIR` — both are build directories, and neither is committed.
-//! Pointing the variable at one shared location is worth doing in a
-//! workspace with several target directories, because `OUT_DIR` differs per
-//! target directory and ffmpeg would otherwise be compiled once per tree.
+//! They come from this repository's release: `archives.txt` pins one archive
+//! for each platform by its SHA-256, which is downloaded once for a machine
+//! and unpacked where every worktree on it finds it. A build the release has
+//! no archive for says why, and runs `scripts/build-ffmpeg.sh` (or `.ps1`), the
+//! pinned recipe the released archives are made with. `FFMPEG_BUNDLE_FROM_SOURCE=1`
+//! asks for that outright.
 //!
-//! The output directory is CONTENT-ADDRESSED by a build identity: the pinned
-//! version, the recipe itself, and the target platform. A cached tree is
+//! Nothing is written into the source tree. A build from source goes to
+//! `FFMPEG_BUNDLE_BUILD_DIR` when set, and otherwise to cargo's own `OUT_DIR`.
+//! Pointing the variable at one shared location is worth doing in a workspace
+//! with several target directories, because `OUT_DIR` differs per target
+//! directory and ffmpeg would otherwise be compiled once per tree.
+//!
+//! Its output directory is named by a build identity: the pinned version and
+//! source, the recipe, the target, and what it is compiled against. A tree is
 //! reused only when it was produced by exactly this input, so changing the
 //! version or a configure flag cannot leave a consumer linked against the
-//! previous build — and a tree is published by an atomic rename, so a reader
+//! previous build, and a tree is published by an atomic rename, so a reader
 //! never observes a half-written one.
 
+use bundle_archive::{cache_root, digest_files, glibc_of, obtain, Build, CFlags, Choice, Curl, Identity, Pins, Version};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -235,21 +238,77 @@ fn main() {
 
 }
 
-/// Produce the archives, or reuse a cached tree built from exactly this input.
-///
-/// Returns the dist directory to link against.
+/// The variable that asks for a build from source.
+const FROM_SOURCE: &str = "FFMPEG_BUNDLE_FROM_SOURCE";
+
+/// The directory to link against: the released archive's, or that of a build
+/// from source where there is none for this build or one was asked for.
 fn ensure_dist(manifest_dir: &Path) -> PathBuf {
-    println!("cargo:rerun-if-env-changed=FFMPEG_BUNDLE_BUILD_DIR");
-    println!("cargo:rerun-if-changed=ffmpeg-version.txt");
-    println!("cargo:rerun-if-changed=ffmpeg-source.sha256");
+    for name in [FROM_SOURCE, "FFMPEG_BUNDLE_BUILD_DIR", "STATIC_BUNDLES_CACHE_DIR", "MACOSX_DEPLOYMENT_TARGET"] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
     // BOTH recipes, not this platform's. `rerun-if-changed` is about when to
     // run the build script at all, and running it when the other platform's
     // recipe moved costs one cheap re-execution that finds its dist already
     // there. Naming only one would mean a Windows machine never noticing an
     // edit to the recipe it actually uses.
-    println!("cargo:rerun-if-changed=scripts/build-ffmpeg.sh");
-    println!("cargo:rerun-if-changed=scripts/build-ffmpeg.ps1");
+    for name in [
+        "archives.txt",
+        "ffmpeg-version.txt",
+        "ffmpeg-source.sha256",
+        "scripts/build-ffmpeg.sh",
+        "scripts/build-ffmpeg.ps1",
+    ] {
+        println!("cargo:rerun-if-changed={name}");
+    }
 
+    let from_source = match std::env::var(FROM_SOURCE).as_deref() {
+        Ok("1") => true,
+        Ok("") | Ok("0") | Err(std::env::VarError::NotPresent) => false,
+        other => panic!("ffmpeg-bundle: {FROM_SOURCE} is {other:?}; it is 1 to build from source, or 0"),
+    };
+    let flags = CFlags::parse(&target_cflags()).unwrap_or_else(|e| panic!("ffmpeg-bundle: {e}"));
+    let identity = build_identity(manifest_dir, &flags);
+    if !from_source {
+        match released(manifest_dir, &identity, &flags) {
+            Ok(dist) => return dist,
+            Err(why) => println!("cargo:warning=ffmpeg-bundle: {why}; building it from source"),
+        }
+    }
+    built(manifest_dir, &identity, &flags)
+}
+
+/// The released archive this build links, or why there is none for it. One
+/// that is pinned and cannot be had, or is not what was pinned, stops the
+/// build.
+fn released(manifest_dir: &Path, identity: &Identity, flags: &CFlags) -> Result<PathBuf, String> {
+    let path = manifest_dir.join("archives.txt");
+    let pins = std::fs::read_to_string(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|text| Pins::parse(&text))
+        .unwrap_or_else(|e| panic!("ffmpeg-bundle: {path:?}: {e}"));
+    let macos = Some(identity.macos.as_str())
+        .filter(|version| !version.is_empty())
+        .map(|version| Version::parse(version).unwrap_or_else(|e| panic!("ffmpeg-bundle: MACOSX_DEPLOYMENT_TARGET: {e}")));
+    let build = Build {
+        target: &identity.target,
+        library: &identity.library,
+        source: &identity.source,
+        recipe: &identity.recipe,
+        flags: &flags.rest,
+        glibc: glibc_of(flags.sysroot.as_deref().unwrap_or(Path::new("/"))),
+        macos,
+    };
+    match pins.choose(&build) {
+        Choice::Source(why) => Err(why),
+        Choice::Archive(pin) => Ok(cache_root(|name| std::env::var(name).ok())
+            .and_then(|cache| obtain(pin, &cache, &Curl, FROM_SOURCE))
+            .unwrap_or_else(|e| panic!("ffmpeg-bundle: {e}"))),
+    }
+}
+
+/// Run the recipe, or reuse a tree it built from exactly this input.
+fn built(manifest_dir: &Path, identity: &Identity, flags: &CFlags) -> PathBuf {
     let out_dir = PathBuf::from(
         std::env::var("OUT_DIR").expect("cargo always sets OUT_DIR for a build script"),
     );
@@ -262,11 +321,11 @@ fn ensure_dist(manifest_dir: &Path) -> PathBuf {
         _ => out_dir,
     };
 
-    let identity = build_identity(manifest_dir);
+    let name = identity.short();
     // Content-addressed: a tree is reused only when it was produced by this
     // exact version, recipe and platform. Reusing one across a version bump is
     // how a consumer ends up linked against libraries nobody asked for.
-    let dist = build_root.join(format!("dist-{identity}"));
+    let dist = build_root.join(format!("dist-{name}"));
     if dist.join("lib").is_dir() {
         return dist;
     }
@@ -277,7 +336,7 @@ fn ensure_dist(manifest_dir: &Path) -> PathBuf {
     // the same place wastes many minutes for a result only one can publish.
     // The lock is released when its holder ends, however it ends, so a build
     // waits only while another one is building (src/build_lock.rs).
-    let lock = BuildLock::acquire(&build_root.join(format!("build-{identity}.lock")));
+    let lock = BuildLock::acquire(&build_root.join(format!("build-{name}.lock")));
 
     // Re-check under the lock: the previous holder may have published while
     // this build waited for it.
@@ -295,8 +354,9 @@ fn ensure_dist(manifest_dir: &Path) -> PathBuf {
     // retried, and the lock above already guarantees a single writer. Naming
     // it per process would leave a fresh multi-hundred-megabyte copy behind on
     // every attempt.
-    let scratch = build_root.join(format!("build-{identity}"));
-    let result = run_recipe(manifest_dir, &scratch, &lock);
+    let scratch = build_root.join(format!("build-{name}"));
+    let result = run_recipe(manifest_dir, &scratch, &lock)
+        .and_then(|()| describe_build(&scratch.join("dist"), identity, flags));
     if result.is_ok() {
         // The recipe writes `dist/` under the directory it is given.
         if std::fs::rename(scratch.join("dist"), &dist).is_err() && !dist.join("lib").is_dir() {
@@ -438,37 +498,49 @@ include!("src/recipe_report.rs");
 
 include!("src/build_lock.rs");
 
-/// What the output depends on: the pinned version and source, the recipe that
-/// builds it, and the platform it is built for.
-///
-/// The configure flags live inside the recipe, so hashing the recipe covers
-/// them — there is no second place a flag can change without this noticing.
-fn build_identity(manifest_dir: &Path) -> String {
-    let mut hasher = DefaultHasher::new();
-    // The pinned version, and THIS platform's recipe — the one that will
-    // actually run. It used to name `build-ffmpeg.sh` outright, which was the
-    // whole answer while that was the only recipe. It stopped being: a change
-    // to the PowerShell recipe would have left every Windows dist addressed by
-    // an identity that had not moved, so the stale one would be reused for
-    // ever and the change would appear to have done nothing.
-    let (_, _, script) = recipe(manifest_dir);
-    for path in [
-        manifest_dir.join("ffmpeg-version.txt"),
-        // The source the version is fetched as: a new pin is new input.
-        manifest_dir.join("ffmpeg-source.sha256"),
-        script,
-    ] {
-        let bytes = std::fs::read(&path)
-            .unwrap_or_else(|e| panic!("ffmpeg-bundle: cannot read {path:?}: {e}"));
-        bytes.hash(&mut hasher);
+/// Say in the tree what it was built from: its identity, and the oldest glibc
+/// a program that links it can be built against.
+fn describe_build(dist: &Path, identity: &Identity, flags: &CFlags) -> Result<(), String> {
+    let mut text = identity.text();
+    if identity.target.contains("-linux-gnu") {
+        let glibc = glibc_of(flags.sysroot.as_deref().unwrap_or(Path::new("/")))
+            .map_err(|e| format!("ffmpeg-bundle: {e}"))?;
+        text.push_str(&format!("glibc = {glibc}\n"));
     }
-    std::env::var("TARGET").unwrap_or_default().hash(&mut hasher);
-    // The C flags it is compiled and linked with: archives built against one
-    // sysroot are not archives built against another, and reusing a tree built
-    // against the build machine's own C library in a build that targets an
-    // older one links symbols the older one does not have.
-    target_cflags().hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
+    let path = dist.join("build.txt");
+    std::fs::write(&path, text).map_err(|e| format!("ffmpeg-bundle: cannot write {path:?}: {e}"))
+}
+
+/// What the output depends on: the pinned version and source, the recipe that
+/// builds it, the platform it is built for, and what it is compiled against.
+///
+/// The configure flags live inside the recipe, so its digest covers them:
+/// there is no second place a flag can change without this noticing. It is the
+/// recipe of THIS platform, the one that would run.
+fn build_identity(manifest_dir: &Path, flags: &CFlags) -> Identity {
+    let read = |name: &str| {
+        let path = manifest_dir.join(name);
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("ffmpeg-bundle: cannot read {path:?}: {e}"));
+        text.trim().to_string()
+    };
+    let target = std::env::var("TARGET").expect("cargo always sets TARGET for a build script");
+    let (_, _, script) = recipe(manifest_dir);
+    let script = script.strip_prefix(manifest_dir).expect("the recipe is in this crate").to_string_lossy().replace('\\', "/");
+    Identity {
+        library: format!("ffmpeg {}", read("ffmpeg-version.txt")),
+        source: read("ffmpeg-source.sha256"),
+        recipe: digest_files(manifest_dir, &[&script]).unwrap_or_else(|e| panic!("ffmpeg-bundle: {e}")),
+        // Where the build names none, the recipe does, and its digest says so.
+        macos: if target.contains("-apple-darwin") {
+            std::env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_default().trim().to_string()
+        } else {
+            String::new()
+        },
+        flags: flags.rest.clone(),
+        sysroot: flags.sysroot_digest().unwrap_or_else(|e| panic!("ffmpeg-bundle: {e}")),
+        target,
+    }
 }
 
 /// The C flags cargo's C builds receive for this target, which ffmpeg is

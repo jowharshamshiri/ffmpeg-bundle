@@ -1,0 +1,15 @@
+[dependencies]
+flate2 = "1"
+sha2 = "0.10"
+
+[dependencies.tar]
+default-features = false
+version = "0.4"
+
+[package]
+description = "Names, checks and unpacks the released archive of a static library, for the build scripts that link it"
+edition = "2021"
+license = "LGPL-2.1-or-later"
+name = "bundle-archive"
+publish = false
+version = "1.0.0"

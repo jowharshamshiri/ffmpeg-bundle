@@ -32,6 +32,7 @@
         .\dist\include\libav*\...
         .\dist\link_flags.txt
         .\dist\ffmpeg-version.txt
+        .\dist\licences\LICENSE.md, COPYING.LGPLv2.1
 
     Re-running is idempotent; wipes .\dist\ before reinstalling.
 
@@ -683,7 +684,7 @@ if (Test-Path $PkgconfigDir) { Remove-Item -Recurse -Force $PkgconfigDir }
 #
 # avdevice.lib goes FIRST, ahead of avformat: the linker resolves left to
 # right and avdevice depends on the rest.
-$LinkFlags  = '/LIBPATH:dist\lib'
+$LinkFlags  = '/LIBPATH:lib'
 $LinkFlags += ' avdevice.lib avformat.lib avcodec.lib swscale.lib swresample.lib avutil.lib'
 $LinkFlags += ' bcrypt.lib secur32.lib ws2_32.lib'
 $LinkFlags += ' strmiids.lib ole32.lib oleaut32.lib uuid.lib psapi.lib shlwapi.lib'
@@ -691,6 +692,14 @@ $LinkFlags += ' strmiids.lib ole32.lib oleaut32.lib uuid.lib psapi.lib shlwapi.l
 [System.IO.File]::WriteAllText((Join-Path $DistDir 'link_flags.txt'), $LinkFlags)
 Copy-Item -Path (Join-Path $Root 'ffmpeg-version.txt') `
           -Destination (Join-Path $DistDir 'ffmpeg-version.txt') -Force
+
+# The licence goes wherever the libraries go: FFmpeg's own statement of what
+# covers each part, and the text of the LGPL this build is under.
+$LicencesDir = Join-Path $DistDir 'licences'
+New-Item -ItemType Directory -Force -Path $LicencesDir | Out-Null
+foreach ($name in @('LICENSE.md', 'COPYING.LGPLv2.1')) {
+    Copy-Item -LiteralPath (Join-Path $SourceDir $name) -Destination $LicencesDir -Force
+}
 
 # ---------------------------------------------------------------------------
 # Summary
