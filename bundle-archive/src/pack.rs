@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 const HOME_PATHS: [&[u8]; 6] =
     [b"/Users/", b"/home/", b"/root/", b":\\Users\\", b":/Users/", b"/c/Users/"];
 
+/// macOS's folder for everybody, which is among the home folders and is nobody's.
+const SHARED: &[u8] = b"/Users/Shared/";
+
 /// What every archive holds beside its library.
 const REQUIRED: [&str; 4] = ["build.txt", "include", "lib", "licences"];
 
@@ -77,6 +80,9 @@ pub fn pack(dist: &Path, to: &Path) -> Result<(String, u64), String> {
 /// The first path under a home folder in `bytes`, as far as it can be read.
 fn home_path(bytes: &[u8]) -> Option<String> {
     (0..bytes.len())
-        .find(|&at| HOME_PATHS.iter().any(|home| bytes[at..].starts_with(home)))
+        .find(|&at| {
+            let rest = &bytes[at..];
+            HOME_PATHS.iter().any(|home| rest.starts_with(home)) && !rest.starts_with(SHARED)
+        })
         .map(|at| bytes[at..].iter().take(120).take_while(|b| b.is_ascii_graphic()).map(|&b| b as char).collect())
 }

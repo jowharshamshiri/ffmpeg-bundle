@@ -288,6 +288,12 @@ fn test21919_a_home_path_is_not_released() {
         assert!(error.contains("lib/other.a") && error.contains("someone") | error.contains("/root/obj"), "{error}");
         std::fs::remove_file(object).unwrap();
     }
+    // macOS's folder for everybody names nobody, and excuses no other path.
+    scratch.write("dist/lib/other.a", "--prefix=/Users/Shared/build");
+    pack(&dist, &scratch.0.join("shared.tar.gz")).unwrap();
+    let object = scratch.write("dist/lib/other.a", "/Users/Shared/build /Users/someone/build");
+    assert!(pack(&dist, &to).unwrap_err().contains("/Users/someone/build"));
+    std::fs::remove_file(object).unwrap();
     assert!(!to.exists());
     std::fs::remove_dir_all(dist.join("licences")).unwrap();
     assert!(pack(&dist, &to).unwrap_err().contains("licences"));

@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "ffmpeg-bundle"
-version = "1.55.44"
+version = "1.56.67"
 dependencies = [
  "bundle-archive",
  "cc",

@@ -19,7 +19,8 @@
 # git and what the library's recipe needs, and nothing of ours: each archive is
 # built from a fresh clone, in --work (by default /opt/static-bundles-build and
 # C:\static-bundles-build), which must not be there yet and is left for its
-# owner to delete.
+# owner to delete. On macOS, /Users/Shared/static-bundles-build needs no
+# administrator.
 #
 # The archives are checked against each other, against the tag and against
 # their pins, and go into a DRAFT, which only the repository's owners see. The

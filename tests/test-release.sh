@@ -109,6 +109,12 @@ echo "TEST21934 — nothing is built under a home folder, or over what is there"
         make "$home" && fail "$home was built in"
         grep -q "is under a home folder" "$work/out" || fail "the error does not say why $home is refused"
     done
+    # The folder for everybody is no home folder. The clone fails, so that
+    # nothing is made there.
+    printf '#!/bin/bash\necho "git $*"; exit 1\n' > "$work/bin/git"
+    make /Users/Shared/static-bundles-test && fail "it went on without its source"
+    grep -q "^git clone" "$work/out" || fail "the folder for everybody was refused"
+    [ -e /Users/Shared/static-bundles-test ] && fail "something was made in it"
     make "$work" && fail "a directory that is there was built in"
     grep -q "is there already" "$work/out" || fail "the error does not say it is there"
     grep -q 'under a home folder' "$ROOT/scripts/make-archive.ps1" || fail "the Windows script has no such rule"

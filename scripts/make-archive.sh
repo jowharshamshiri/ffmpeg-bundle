@@ -31,6 +31,7 @@ case "$LIBRARY" in
     *) echo "make-archive.sh: '$LIBRARY' is neither ffmpeg nor pdfium" >&2; exit 1 ;;
 esac
 case "$WORK" in
+    /Users/Shared/*) ;; # everybody's, so it names nobody
     /Users/* | /home/* | /root/*) echo "make-archive.sh: $WORK is under a home folder, and its path would be in the library" >&2; exit 1 ;;
     /*) ;;
     *) echo "make-archive.sh: $WORK is not an absolute path" >&2; exit 1 ;;
@@ -45,8 +46,8 @@ if [ "$SYSTEM" = Linux ] && [ -z "$SYSROOT" ]; then
     exit 1
 fi
 
-mkdir -p "$WORK/out"
 git clone --quiet --depth 1 --branch "$TAG" "$GITHUB/$CRATE" "$WORK/source"
+mkdir "$WORK/out"
 COMMIT="$(git -C "$WORK/source" rev-parse HEAD)"
 cargo install --quiet --locked --git "$GITHUB/ffmpeg-bundle" --rev "$PACKER" --root "$WORK/tools" bundle-archive >&2
 
