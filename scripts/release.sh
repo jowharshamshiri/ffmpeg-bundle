@@ -157,25 +157,31 @@ for target in "${TARGETS[@]}"; do
 done
 [ "$(printf '%s' "$LIBRARIES" | sort -u | wc -l | tr -d ' ')" = 1 ] || die "the archives are not of one library: $LIBRARIES"
 
+if [ "$LIBRARY" = ffmpeg ]; then
+    TITLE="FFmpeg $(tr -d '[:space:]' < "$SCRATCH/crate/ffmpeg-version.txt") static libraries, $RELEASE"
+else
+    TITLE="PDFium static libraries, $RELEASE"
+fi
 {
+    # A paragraph is one line: GitHub shows every line break in a release.
     if [ "$LIBRARY" = ffmpeg ]; then
         cat <<NOTES
-Static FFmpeg libraries, built by this repository's recipe at $RELEASE.
+Static FFmpeg libraries for Linux, macOS and Windows, built by this repository's recipe at $RELEASE. The crate links them by itself from the version after this one, which pins them by their SHA-256; \`link_flags.txt\` in each archive is for any other build.
 
-FFmpeg is the work of the FFmpeg project (https://ffmpeg.org/) and is under the
-GNU Lesser General Public License, version 2.1 or later. Each archive has its
-licence in \`licences/\`. The exact source they are built from is attached, and
-the recipe is \`scripts/\` in this tag's source.
+FFmpeg is the work of the FFmpeg project (https://ffmpeg.org/). These libraries are built without its GPL and nonfree parts, and are under the GNU Lesser General Public License, version 2.1 or later: the text is in \`licences/\` of each archive. The exact source they are built from is attached, and the recipe is \`scripts/\` in this tag's source.
+
 NOTES
     else
         cat <<NOTES
-Static PDFium libraries, built by this repository's recipe at $RELEASE.
+Static PDFium libraries for Linux, macOS and Windows, built by this repository's recipe at $RELEASE.
 
-PDFium is the work of the PDFium authors. Each archive has its licence, and
-that of every third-party component compiled into it, in \`licences/\`.
-Debug information is left out.
+PDFium is the work of the PDFium authors. Each archive has its licence, and that of every third-party component compiled into it, in \`licences/\`.
+
 NOTES
     fi
+    cat <<NOTES
+Debug information is left out. What each archive was built from, and on what, is below, and in its \`build.txt\`. \`SHA256SUMS\` has the digest of every file.
+NOTES
     for target in "${TARGETS[@]}"; do
         printf '\n## %s\n\n```\n' "$target"; cat "$SCRATCH/$target.txt"; printf '```\n'
     done
@@ -190,7 +196,7 @@ if [ "$LIBRARY" = ffmpeg ]; then
     FILES+=("$source")
 fi
 for file in "${FILES[@]}"; do echo "$(sha256 "$file")  $(basename "$file")"; done > "$SCRATCH/SHA256SUMS"
-gh release create "$RELEASE" --repo "$REPOSITORY" --draft --verify-tag --title "$RELEASE" \
+gh release create "$RELEASE" --repo "$REPOSITORY" --draft --verify-tag --title "$TITLE" \
     --notes-file "$SCRATCH/notes.md" "${FILES[@]}" "$SCRATCH/SHA256SUMS" >&2
 echo "==> a draft of $RELEASE is on $REPOSITORY; archives.txt of $CRATE's next version pins:" >&2
 for target in "${TARGETS[@]}"; do cat "$DIR/$LIBRARY"-*"-$target-"*.tar.gz.pin; echo; done

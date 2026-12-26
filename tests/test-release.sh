@@ -67,7 +67,7 @@ echo "TEST21930 — three archives of one tag become a draft, and never more tha
 (
     setup
     release || fail "it was refused"
-    grep -q "^gh release create v9.0.0 .*--draft .*--verify-tag" "$work/log" || fail "no draft was made: $(cat "$work/log")"
+    grep -q "^gh release create v9.0.0 .*--draft .*--verify-tag --title FFmpeg n7.1 static libraries, v9.0.0 " "$work/log" || fail "no draft was made: $(cat "$work/log")"
     for name in linux-gnu darwin msvc source SHA256SUMS; do grep -q "$name" "$work/log" || fail "the release has no $name"; done
     [ "$(grep -c '^url = ' "$work/out")" = 3 ] || fail "the pins were not printed"
     : > "$work/log"
