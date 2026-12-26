@@ -166,7 +166,7 @@ fi
     # A paragraph is one line: GitHub shows every line break in a release.
     if [ "$LIBRARY" = ffmpeg ]; then
         cat <<NOTES
-Static FFmpeg libraries for Linux, macOS and Windows, built by this repository's recipe at $RELEASE. The crate links them by itself from the version after this one, which pins them by their SHA-256; \`link_flags.txt\` in each archive is for any other build.
+Static FFmpeg libraries for Linux, macOS and Windows, built by this repository's recipe at $RELEASE. A later version of the crate pins them by their SHA-256 and links them by itself; \`link_flags.txt\` in each archive is for any other build.
 
 FFmpeg is the work of the FFmpeg project (https://ffmpeg.org/). These libraries are built without its GPL and nonfree parts, and are under the GNU Lesser General Public License, version 2.1 or later: the text is in \`licences/\` of each archive. The exact source they are built from is attached, and the recipe is \`scripts/\` in this tag's source.
 
