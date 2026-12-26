@@ -77,12 +77,12 @@ every component it contains and is the authoritative statement.
 
 ## Using it
 
-Add it as a Git dependency, pinned to a tag:
+Add it as a Git dependency, pinned to the newest tag:
 
 ```toml
 [dependencies.ffmpeg-bundle]
 git = "https://github.com/jowharshamshiri/ffmpeg-bundle"
-tag = "v1.24.76"
+tag = "vX.Y.Z"
 ```
 
 The build script gives cargo the include path and link flags, so a dependent

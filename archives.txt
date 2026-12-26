@@ -4,5 +4,29 @@
 # is the one here. It is taken only by a build of the same version, source and
 # recipe, so a recipe that changes builds from source until its own archives
 # are released and pinned. The release command prints these entries.
-#
-# None is released yet.
+
+[x86_64-unknown-linux-gnu]
+url = https://github.com/jowharshamshiri/ffmpeg-bundle/releases/download/v1.58.0/ffmpeg-n7.1-x86_64-unknown-linux-gnu-e0c685ab9efd9137.tar.gz
+size = 4418244
+sha256 = 23c752af81eca718c45d86a09216773d497f6e6064420e645b046548fda97516
+library = ffmpeg n7.1
+source = 7ddad2d992bd250a6c56053c26029f7e728bebf0f37f80cf3f8a0e6ec706431a
+recipe = 778e9079a8644e140f1fe8ce210a995c92360e2ab256ed2e5c6c478b6c090246
+glibc = 2.35
+
+[aarch64-apple-darwin]
+url = https://github.com/jowharshamshiri/ffmpeg-bundle/releases/download/v1.58.0/ffmpeg-n7.1-aarch64-apple-darwin-81d318e4b09966dd.tar.gz
+size = 3953934
+sha256 = 426ae3d40a1c8998a4291032af62350319080cbe81b498045830fd309bb7eb95
+library = ffmpeg n7.1
+source = 7ddad2d992bd250a6c56053c26029f7e728bebf0f37f80cf3f8a0e6ec706431a
+recipe = 778e9079a8644e140f1fe8ce210a995c92360e2ab256ed2e5c6c478b6c090246
+macos = 12.0
+
+[x86_64-pc-windows-msvc]
+url = https://github.com/jowharshamshiri/ffmpeg-bundle/releases/download/v1.58.0/ffmpeg-n7.1-x86_64-pc-windows-msvc-7f423058319e40b8.tar.gz
+size = 6350842
+sha256 = 5dd9f72cb089045c39a9c912c2dd840dd03a5d8c1db54282e7a07674aaa406ee
+library = ffmpeg n7.1
+source = 7ddad2d992bd250a6c56053c26029f7e728bebf0f37f80cf3f8a0e6ec706431a
+recipe = 5c131481e0253a8cff4321d25c7a51a85fd4ddbe0d32bf665f72d2f9b9d9ea34
