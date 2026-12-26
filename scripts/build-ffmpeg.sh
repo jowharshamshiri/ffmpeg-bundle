@@ -244,6 +244,10 @@ CONFIG_FLAGS=(
     --disable-gpl
     --disable-nonfree
 
+    # No debug information, which configure asks for by default: it is three
+    # quarters of what the libraries weigh, and names the build's own paths.
+    --disable-debug
+
     # Networking / DRM / autodetect off.
     --disable-network
     --disable-autodetect

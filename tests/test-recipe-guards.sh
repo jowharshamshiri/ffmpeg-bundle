@@ -9,7 +9,8 @@
 # normal case, not the exotic one, because each takes long enough to be killed
 # by a closed laptop or a dropped network.
 #
-# TEST9705-9708, TEST21802-21804, TEST21900-21901.
+# TEST9705-9708, TEST21802-21804, TEST21900-21901,
+# TEST21935.
 
 set -uo pipefail
 
@@ -576,6 +577,20 @@ echo "TEST21804 — the MSVC recipe fetches the pinned source as the POSIX one d
     exit 0
 )
 case_result $? "the MSVC recipe fetches, checks and names the source as the POSIX one does"
+
+echo "TEST21935 — the libraries are compiled without debug information"
+(
+    work="$(scratch)"; trap 'rm -rf "$work"' EXIT
+    log="$work/log"; : > "$log"
+    # configure asks the compiler for it unless it is told not to, and it is
+    # three quarters of what the libraries and their release then weigh.
+    STUB_CONFIGURE_LOG="$work/args" run_recipe "$work/build" "$log" "$work/out"
+    grep -qxF -- "--disable-debug" "$work/args" || fail "configure was not told to leave it out: $(cat "$work/args")"
+    grep -qE '^[[:space:]]+--disable-debug' "$ROOT/scripts/build-ffmpeg.ps1" \
+        || fail "the MSVC recipe does not leave it out"
+    exit 0
+)
+case_result $? "both recipes ask for no debug information"
 
 echo
 echo "${PASSED} passed, ${FAILED} failed"

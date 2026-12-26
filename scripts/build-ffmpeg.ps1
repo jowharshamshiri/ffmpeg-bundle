@@ -575,6 +575,7 @@ if [ ! -f .configured-$Version ] || [ '$ReconfigureFlag' = '1' ]; then
         --disable-txtpages \
         --disable-gpl \
         --disable-nonfree \
+        --disable-debug \
         --disable-network \
         --disable-autodetect \
         --disable-avfilter \

@@ -103,6 +103,9 @@ checkout on the machine links that one copy.
 | `licences/` | FFmpeg's `LICENSE.md` and the text of the LGPL |
 | `build.txt` | What it was built from, by what, and the oldest system it links on |
 
+Debug information is left out on every platform, so a debugger shows the names
+of FFmpeg's functions and not its source lines.
+
 An archive links on the glibc or macOS its `archives.txt` entry names, and newer.
 A build it does not fit (an older system, C flags of its own, a platform with no
 archive, or a recipe that has changed since) says why and builds FFmpeg from
